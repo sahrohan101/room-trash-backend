@@ -6,107 +6,110 @@ require("dotenv").config();
 const app = express();
 app.use(express.json());
 
-// Allowed Origins
+// --- Allow Frontend ---
 const allowedOrigins = [
   "http://localhost:3000",
-  "https://room-trash-tracking.vercel.app"
+  "https://room-trash-tracking.vercel.app",
 ];
 
-app.use(cors({
-  origin: allowedOrigins,
-  methods: ["GET", "POST"],
-  allowedHeaders: ["Content-Type"],
-}));
+app.use(
+  cors({
+    origin: allowedOrigins,
+    methods: ["GET", "POST"],
+    allowedHeaders: ["Content-Type"],
+  })
+);
 
-// MongoDB Connect
-mongoose.connect(process.env.MONGO_URI)
+// --- MongoDB Connect ---
+mongoose
+  .connect(process.env.MONGO_URI)
   .then(() => console.log("MongoDB connected"))
-  .catch(err => console.error("MongoDB error:", err));
+  .catch((err) => console.error("MongoDB error:", err));
 
-// Schema
+// --- Schema ---
 const ThrowSchema = new mongoose.Schema({
   name: String,
   date: String,
 });
-const Throw = mongoose.model("Throw", ThrowSchema);
 
+const TotalSchema = new mongoose.Schema({
+  name: String,
+  count: Number,
+});
+
+const Throw = mongoose.model("Throw", ThrowSchema);
+const Total = mongoose.model("Total", TotalSchema);
+
+// --- Fixed Members ---
 const MEMBERS = ["Rohan", "Saurav", "Sajan", "Amit", "Rajan", "Kuldeep"];
 
-// API — Summary
+// --- Initialize Totals If Missing ---
+async function initTotals() {
+  for (let name of MEMBERS) {
+    const exists = await Total.findOne({ name });
+    if (!exists) {
+      await Total.create({ name, count: 0 });
+    }
+  }
+}
+initTotals();
+
+// --- Add Throw API ---
+app.post("/api/add-throw", async (req, res) => {
+  try {
+    const { name } = req.body;
+    const today = new Date().toISOString().split("T")[0];
+
+    await Throw.create({ name, date: today });
+    await Total.updateOne({ name }, { $inc: { count: 1 } });
+
+    res.json({ message: "Throw added!" });
+  } catch (err) {
+    res.status(500).json({ message: "Server error", err });
+  }
+});
+
+// --- Summary API ---
 app.get("/api/summary", async (req, res) => {
   try {
-    const all = await Throw.find();
-    const todayDate = new Date().toDateString();
-    const today = await Throw.find({ date: todayDate });
+    const today = new Date().toISOString().split("T")[0];
 
-    const totals = MEMBERS.map(name => ({
-      name,
-      count: all.filter(t => t.name === name).length
-    }));
+    const todayThrows = await Throw.find({ date: today });
+    const totals = await Total.find().sort({ count: -1 });
 
-    const leaderboard = [...totals].sort((a, b) => b.count - a.count);
-
-    res.json({ todayThrows: today, totals, leaderboard });
-  } catch {
+    res.json({
+      todayThrows,
+      totals,
+      leaderboard: totals,
+    });
+  } catch (err) {
     res.status(500).json({ message: "Server error" });
   }
 });
 
-// API — Add Throw (PIN Protected via Frontend)
-app.post("/api/throws", async (req, res) => {
-  const { name, pin } = req.body;
-  if (pin !== "1234") return res.status(401).json({ message: "Invalid PIN" });
-
-  try {
-    const throwEntry = new Throw({ name, date: new Date().toDateString() });
-    await throwEntry.save();
-    res.json({ message: "Added!" });
-  } catch {
-    res.status(500).json({ message: "Error" });
-  }
-});
-
-// RESET TODAY (Secure)
-app.post("/api/resetToday", async (req, res) => {
-  const { pin } = req.body;
-  if (pin !== "1234") return res.status(401).json({ message: "Invalid PIN" });
-
-  await Throw.deleteMany({ date: new Date().toDateString() });
-  res.json({ message: "Aaj ka data reset ho gaya!" });
-});
-
-// RESET ALL TIME (Secure)
-app.post("/api/resetAll", async (req, res) => {
-  const { pin } = req.body;
-  if (pin !== "1234") return res.status(401).json({ message: "Invalid PIN" });
-
-  await Throw.deleteMany({});
-  res.json({ message: "All time data reset!" });
-});
-
-// Reset ALL DATA (Today + Totals) - PIN Protected
+// --- Protected Full Reset API ---
 app.post("/api/reset-all", async (req, res) => {
   const { pin } = req.body;
-  
+
   if (pin !== "1234") {
-    return res.status(403).json({ message: "Wrong PIN! Access denied." });
+    return res.status(401).json({ message: "Invalid PIN ❌" });
   }
 
   try {
-    // Today Reset
-    await Today.deleteMany({});
-
-    // Totals reset → Set all counts to 0
+    await Throw.deleteMany({});
     await Total.updateMany({}, { $set: { count: 0 } });
 
     res.json({ message: "All data reset successfully! 🎉" });
   } catch (err) {
-    res.status(500).json({ message: "Reset failed", err });
+    res.status(500).json({ message: "Reset failed ❌", error: err });
   }
 });
 
-// Root check URL
-app.get("/", (_, res) => res.send("Room Kachra API Running 🚮"));
+// --- Root API Route ---
+app.get("/", (req, res) => {
+  res.send("Kachra Tracker API is running ♻️");
+});
 
+// --- Server Listen ---
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log("Server running on port", PORT));
+app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
