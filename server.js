@@ -34,15 +34,15 @@ const throwSchema = new mongoose.Schema(
     name: {
       type: String,
       required: true,
-      enum: MEMBERS, // sirf inhi 6 logon ke naam valid
+      enum: MEMBERS,
     },
   },
-  { timestamps: true } // createdAt, updatedAt auto add
+  { timestamps: true }
 );
 
 const Throw = mongoose.model("Throw", throwSchema);
 
-// --- Helper: today start & end ---
+// --- Today Time Range ---
 function getTodayRange() {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
@@ -53,14 +53,14 @@ function getTodayRange() {
   return { start, end };
 }
 
-// --- ROUTES ---
+// ---- ROUTES ----
 
-// 1) Health check
+// Health check
 app.get("/", (req, res) => {
   res.send("Kachra Tracker API is running 🚮");
 });
 
-// 2) Add new throw (POST /api/throws)
+// Add new throw
 app.post("/api/throws", async (req, res) => {
   try {
     const { name } = req.body;
@@ -77,26 +77,21 @@ app.post("/api/throws", async (req, res) => {
   }
 });
 
-// 3) Get summary (today + totals + leaderboard)
+// Summary (today + totals + leaderboard)
 app.get("/api/summary", async (req, res) => {
   try {
-    // ALL THROWS
     const allThrows = await Throw.find().sort({ createdAt: -1 });
 
-    // TODAY THROWS
     const { start, end } = getTodayRange();
     const todayThrows = await Throw.find({
       createdAt: { $gte: start, $lte: end },
     }).sort({ createdAt: -1 });
 
-    // TOTAL COUNTS per member
     const totalsMap = {};
     MEMBERS.forEach((m) => (totalsMap[m] = 0));
 
     allThrows.forEach((t) => {
-      if (totalsMap[t.name] !== undefined) {
-        totalsMap[t.name] += 1;
-      }
+      totalsMap[t.name]++;
     });
 
     const totalsArray = MEMBERS.map((m) => ({
@@ -104,7 +99,6 @@ app.get("/api/summary", async (req, res) => {
       count: totalsMap[m],
     }));
 
-    // LEADERBOARD (same as totals, but sorted desc)
     const leaderboard = [...totalsArray].sort((a, b) => b.count - a.count);
 
     res.json({
@@ -118,7 +112,24 @@ app.get("/api/summary", async (req, res) => {
   }
 });
 
-// --- Start Server ---
+// 🔐 RESET ALL (Everything to Zero)
+app.post("/api/reset-all", async (req, res) => {
+  const { pin } = req.body;
+
+  if (pin !== "1234") {
+    return res.status(401).json({ message: "Wrong PIN ❌" });
+  }
+
+  try {
+    await Throw.deleteMany({}); // All data deleted
+    res.json({ message: "All data reset successfully! 🎉" });
+  } catch (err) {
+    console.error("Reset Error:", err);
+    res.status(500).json({ message: "Reset failed ❌" });
+  }
+});
+
+// Start Server
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
