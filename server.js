@@ -118,6 +118,28 @@ app.get("/api/summary", async (req, res) => {
   }
 });
 
+// Reset today's data
+app.delete("/api/reset/today", async (req, res) => {
+  try {
+    await Throw.deleteMany({});
+    res.json({ message: "Today data reset!" });
+  } catch (err) {
+    res.status(500).json({ message: "Error resetting today data" });
+  }
+});
+
+// Reset all-time totals
+app.delete("/api/reset/all", async (req, res) => {
+  try {
+    await Member.updateMany({}, { $set: { count: 0 } });
+    await Throw.deleteMany({});
+    res.json({ message: "All time data reset!" });
+  } catch (err) {
+    res.status(500).json({ message: "Error resetting all data" });
+  }
+});
+
+
 // --- Start Server ---
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
