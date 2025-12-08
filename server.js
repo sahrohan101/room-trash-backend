@@ -6,10 +6,10 @@ require("dotenv").config();
 const app = express();
 app.use(express.json());
 
-// --- Allow Frontend ---
+// ---- CORS Allowed Origins ----
 const allowedOrigins = [
   "http://localhost:3000",
-  "https://room-trash-tracking.vercel.app",
+  "https://room-trash-tracking.vercel.app"
 ];
 
 app.use(
@@ -20,13 +20,13 @@ app.use(
   })
 );
 
-// --- MongoDB Connect ---
+// ---- MongoDB Connect ----
 mongoose
   .connect(process.env.MONGO_URI)
-  .then(() => console.log("MongoDB connected"))
+  .then(() => console.log("MongoDB connected 🚀"))
   .catch((err) => console.error("MongoDB error:", err));
 
-// --- Schema ---
+// ---- Schema ----
 const ThrowSchema = new mongoose.Schema({
   name: String,
   date: String,
@@ -40,10 +40,10 @@ const TotalSchema = new mongoose.Schema({
 const Throw = mongoose.model("Throw", ThrowSchema);
 const Total = mongoose.model("Total", TotalSchema);
 
-// --- Fixed Members ---
+// ---- Members ----
 const MEMBERS = ["Rohan", "Saurav", "Sajan", "Amit", "Rajan", "Kuldeep"];
 
-// --- Initialize Totals If Missing ---
+// ---- Ensure Totals Exist ----
 async function initTotals() {
   for (let name of MEMBERS) {
     const exists = await Total.findOne({ name });
@@ -54,7 +54,7 @@ async function initTotals() {
 }
 initTotals();
 
-// --- Add Throw API ---
+// ---- ADD THROW ----
 app.post("/api/add-throw", async (req, res) => {
   try {
     const { name } = req.body;
@@ -63,13 +63,13 @@ app.post("/api/add-throw", async (req, res) => {
     await Throw.create({ name, date: today });
     await Total.updateOne({ name }, { $inc: { count: 1 } });
 
-    res.json({ message: "Throw added!" });
+    res.json({ message: `${name} throw added 👍` });
   } catch (err) {
-    res.status(500).json({ message: "Server error", err });
+    res.status(500).json({ message: "Failed to add throw ❌", err });
   }
 });
 
-// --- Summary API ---
+// ---- GET SUMMARY ----
 app.get("/api/summary", async (req, res) => {
   try {
     const today = new Date().toISOString().split("T")[0];
@@ -83,11 +83,11 @@ app.get("/api/summary", async (req, res) => {
       leaderboard: totals,
     });
   } catch (err) {
-    res.status(500).json({ message: "Server error" });
+    res.status(500).json({ message: "Server error ❌" });
   }
 });
 
-// --- Protected Full Reset API ---
+// ---- RESET ALL (Protected by PIN) ----
 app.post("/api/reset-all", async (req, res) => {
   const { pin } = req.body;
 
@@ -99,17 +99,21 @@ app.post("/api/reset-all", async (req, res) => {
     await Throw.deleteMany({});
     await Total.updateMany({}, { $set: { count: 0 } });
 
-    res.json({ message: "All data reset successfully! 🎉" });
+    // Important Fix: recreate if totals missing
+    await initTotals();
+
+    res.json({ message: "All data reset successfully 🎉" });
   } catch (err) {
+    console.error(err);
     res.status(500).json({ message: "Reset failed ❌", error: err });
   }
 });
 
-// --- Root API Route ---
+// ---- Test Route ----
 app.get("/", (req, res) => {
   res.send("Kachra Tracker API is running ♻️");
 });
 
-// --- Server Listen ---
+// ---- Start Server ----
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+app.listen(PORT, () => console.log(`Server running on port ${PORT} 🚀`));
