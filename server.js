@@ -8,7 +8,7 @@ const app = express();
 // Middlewares
 const allowedOrigins = [
   "http://localhost:3000",
-  "https://room-trash-frontend.vercel.app"
+  "room-trash-tracking.vercel.app"
 ];
 
 app.use(cors({
