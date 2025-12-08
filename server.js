@@ -4,116 +4,122 @@ const cors = require("cors");
 require("dotenv").config();
 
 const app = express();
-app.use(express.json());
 
-// ---- CORS Allowed Origins ----
+// Middlewares
 const allowedOrigins = [
   "http://localhost:3000",
   "https://room-trash-tracking.vercel.app"
 ];
 
-app.use(
-  cors({
-    origin: allowedOrigins,
-    methods: ["GET", "POST"],
-    allowedHeaders: ["Content-Type"],
-  })
-);
+app.use(cors({
+  origin: allowedOrigins,
+  methods: ["GET", "POST"],
+  allowedHeaders: ["Content-Type"],
+}));
 
-// ---- MongoDB Connect ----
+app.use(express.json());
+
+// --- MongoDB Connect ---
 mongoose
   .connect(process.env.MONGO_URI)
-  .then(() => console.log("MongoDB connected 🚀"))
+  .then(() => console.log("MongoDB connected"))
   .catch((err) => console.error("MongoDB error:", err));
 
-// ---- Schema ----
-const ThrowSchema = new mongoose.Schema({
-  name: String,
-  date: String,
-});
-
-const TotalSchema = new mongoose.Schema({
-  name: String,
-  count: Number,
-});
-
-const Throw = mongoose.model("Throw", ThrowSchema);
-const Total = mongoose.model("Total", TotalSchema);
-
-// ---- Members ----
+// --- Fixed Members ---
 const MEMBERS = ["Rohan", "Saurav", "Sajan", "Amit", "Rajan", "Kuldeep"];
 
-// ---- Ensure Totals Exist ----
-async function initTotals() {
-  for (let name of MEMBERS) {
-    const exists = await Total.findOne({ name });
-    if (!exists) {
-      await Total.create({ name, count: 0 });
-    }
-  }
-}
-initTotals();
+// --- Schema & Model ---
+const throwSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+      enum: MEMBERS, // sirf inhi 6 logon ke naam valid
+    },
+  },
+  { timestamps: true } // createdAt, updatedAt auto add
+);
 
-// ---- ADD THROW ----
-app.post("/api/add-throw", async (req, res) => {
+const Throw = mongoose.model("Throw", throwSchema);
+
+// --- Helper: today start & end ---
+function getTodayRange() {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+
+  const end = new Date();
+  end.setHours(23, 59, 59, 999);
+
+  return { start, end };
+}
+
+// --- ROUTES ---
+
+// 1) Health check
+app.get("/", (req, res) => {
+  res.send("Kachra Tracker API is running 🚮");
+});
+
+// 2) Add new throw (POST /api/throws)
+app.post("/api/throws", async (req, res) => {
   try {
     const { name } = req.body;
-    const today = new Date().toISOString().split("T")[0];
 
-    await Throw.create({ name, date: today });
-    await Total.updateOne({ name }, { $inc: { count: 1 } });
+    if (!name || !MEMBERS.includes(name)) {
+      return res.status(400).json({ message: "Invalid member name" });
+    }
 
-    res.json({ message: `${name} throw added 👍` });
+    const newThrow = await Throw.create({ name });
+    res.status(201).json(newThrow);
   } catch (err) {
-    res.status(500).json({ message: "Failed to add throw ❌", err });
+    console.error("Error adding throw:", err);
+    res.status(500).json({ message: "Server error" });
   }
 });
 
-// ---- GET SUMMARY ----
+// 3) Get summary (today + totals + leaderboard)
 app.get("/api/summary", async (req, res) => {
   try {
-    const today = new Date().toISOString().split("T")[0];
+    // ALL THROWS
+    const allThrows = await Throw.find().sort({ createdAt: -1 });
 
-    const todayThrows = await Throw.find({ date: today });
-    const totals = await Total.find().sort({ count: -1 });
+    // TODAY THROWS
+    const { start, end } = getTodayRange();
+    const todayThrows = await Throw.find({
+      createdAt: { $gte: start, $lte: end },
+    }).sort({ createdAt: -1 });
+
+    // TOTAL COUNTS per member
+    const totalsMap = {};
+    MEMBERS.forEach((m) => (totalsMap[m] = 0));
+
+    allThrows.forEach((t) => {
+      if (totalsMap[t.name] !== undefined) {
+        totalsMap[t.name] += 1;
+      }
+    });
+
+    const totalsArray = MEMBERS.map((m) => ({
+      name: m,
+      count: totalsMap[m],
+    }));
+
+    // LEADERBOARD (same as totals, but sorted desc)
+    const leaderboard = [...totalsArray].sort((a, b) => b.count - a.count);
 
     res.json({
       todayThrows,
-      totals,
-      leaderboard: totals,
+      totals: totalsArray,
+      leaderboard,
     });
   } catch (err) {
-    res.status(500).json({ message: "Server error ❌" });
+    console.error("Error getting summary:", err);
+    res.status(500).json({ message: "Server error" });
   }
 });
 
-// ---- RESET ALL (Protected by PIN) ----
-app.post("/api/reset-all", async (req, res) => {
-  const { pin } = req.body;
-
-  if (pin !== "1234") {
-    return res.status(401).json({ message: "Invalid PIN ❌" });
-  }
-
-  try {
-    await Throw.deleteMany({});
-    await Total.updateMany({}, { $set: { count: 0 } });
-
-    // Important Fix: recreate if totals missing
-    await initTotals();
-
-    res.json({ message: "All data reset successfully 🎉" });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: "Reset failed ❌", error: err });
-  }
-});
-
-// ---- Test Route ----
-app.get("/", (req, res) => {
-  res.send("Kachra Tracker API is running ♻️");
-});
-
-// ---- Start Server ----
+// --- Start Server ---
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT} 🚀`));
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
