@@ -84,6 +84,27 @@ app.post("/api/resetAll", async (req, res) => {
   res.json({ message: "All time data reset!" });
 });
 
+// Reset ALL DATA (Today + Totals) - PIN Protected
+app.post("/api/reset-all", async (req, res) => {
+  const { pin } = req.body;
+  
+  if (pin !== "1234") {
+    return res.status(403).json({ message: "Wrong PIN! Access denied." });
+  }
+
+  try {
+    // Today Reset
+    await Today.deleteMany({});
+
+    // Totals reset → Set all counts to 0
+    await Total.updateMany({}, { $set: { count: 0 } });
+
+    res.json({ message: "All data reset successfully! 🎉" });
+  } catch (err) {
+    res.status(500).json({ message: "Reset failed", err });
+  }
+});
+
 // Root check URL
 app.get("/", (_, res) => res.send("Room Kachra API Running 🚮"));
 
